@@ -1,0 +1,37 @@
+from organizador.config.caminhos import caminho_db
+from organizador.db.conexao import conectar
+from organizador.db.repositorios.cadastros_repo import CategoriaRepo, DisciplinaRepo
+from organizador.db.repositorios.tarefa_repo import TarefaRepo
+from organizador.servicos.cadastro_servico import CadastroServico
+from organizador.servicos.calendario_servico import CalendarioServico
+from organizador.servicos.estatisticas_servico import EstatisticasServico
+from organizador.servicos.eventos import Eventos
+from organizador.servicos.foco_servico import FocoServico
+from organizador.servicos.inicio_servico import InicioServico
+from organizador.servicos.semana_servico import SemanaServico
+from organizador.servicos.tarefa_servico import TarefaServico
+
+
+class Contexto:
+    """Agrupa conexão, repositórios e serviços; abrir() recria tudo (usado após restaurar backup)."""
+
+    def __init__(self, caminho=None):
+        self.caminho = caminho or caminho_db()
+        self.eventos = Eventos()  # criado uma vez: as telas se registram nele e ele sobrevive ao abrir()
+        self.abrir()
+
+    def abrir(self):
+        self.conn = conectar(self.caminho)
+        self.tarefas = TarefaServico(TarefaRepo(self.conn), self.eventos)
+        self.semana = SemanaServico(self.tarefas.r)
+        self.disciplinas = DisciplinaRepo(self.conn)
+        self.categorias = CategoriaRepo(self.conn)
+        self.cadastros = CadastroServico(self.conn, self.disciplinas, self.categorias, self.eventos)
+        self.inicio = InicioServico(self.tarefas, self.semana, self.disciplinas)
+        self.foco = FocoServico(self.conn, self.tarefas.r, self.disciplinas, eventos=self.eventos)
+        self.estatisticas = EstatisticasServico(self.conn, self.foco, self.disciplinas)
+        self.calendario = CalendarioServico(self.conn, self.tarefas.r, self.disciplinas, eventos=self.eventos)
+        self.foco.recuperar()  # sessão que ficou 'running' com o programa fechado vira 'pausada'
+
+    def fechar(self):
+        self.conn.close()

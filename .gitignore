@@ -10,3 +10,8 @@ dist/
 backups/
 .vscode/
 .idea/
+
+# credenciais: nunca versionar
+.env
+*.env
+secrets*

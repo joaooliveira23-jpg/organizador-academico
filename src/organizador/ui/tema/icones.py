@@ -27,6 +27,8 @@ ICONE = {
     "historico": "clock-counter-clockwise", "grafico_total": "chart-bar", "grafico_ritmo": "chart-line",
     "aumento": "trend-up", "reducao": "trend-down", "estavel": "equals", "voltar_vista": "arrow-left", "info": "info",
     "periodo": "calendar-dots", "meta": "target",
+    # estudos em grupo
+    "grupo": "users-three",
 }
 
 # status da tarefa (mesmos ícones em Tarefas, Semana e Início)

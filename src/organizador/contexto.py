@@ -2,6 +2,7 @@ from organizador.config.caminhos import caminho_db
 from organizador.db.conexao import conectar
 from organizador.db.repositorios.cadastros_repo import CategoriaRepo, DisciplinaRepo
 from organizador.db.repositorios.tarefa_repo import TarefaRepo
+from organizador.grupo.config import ConfigGrupo
 from organizador.servicos.cadastro_servico import CadastroServico
 from organizador.servicos.calendario_servico import CalendarioServico
 from organizador.servicos.estatisticas_servico import EstatisticasServico
@@ -32,6 +33,15 @@ class Contexto:
         self.estatisticas = EstatisticasServico(self.conn, self.foco, self.disciplinas)
         self.calendario = CalendarioServico(self.conn, self.tarefas.r, self.disciplinas, eventos=self.eventos)
         self.foco.recuperar()  # sessão que ficou 'running' com o programa fechado vira 'pausada'
+        self.grupo_config = ConfigGrupo(self.conn)  # só lê/grava a tabela configuracao; nada de rede
+        self._conta_grupo = None
+
+    def conta_grupo(self):
+        """Serviço de conta do Estudos em Grupo, criado na primeira vez que é pedido (carrega httpx/keyring só aí)."""
+        if self._conta_grupo is None:
+            from organizador.grupo.conta import ServicoConta
+            self._conta_grupo = ServicoConta(self.grupo_config)
+        return self._conta_grupo
 
     def fechar(self):
         self.conn.close()

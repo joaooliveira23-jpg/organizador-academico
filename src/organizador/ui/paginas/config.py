@@ -2,12 +2,14 @@ from datetime import datetime
 
 from PySide6.QtCore import QUrl, Qt, Slot
 from PySide6.QtGui import QDesktopServices
-from PySide6.QtWidgets import (QFileDialog, QFrame, QHBoxLayout, QMessageBox, QPushButton, QSizePolicy, QVBoxLayout,
-                               QWidget)
+from PySide6.QtWidgets import (QCheckBox, QFileDialog, QFrame, QHBoxLayout, QLineEdit, QMessageBox, QPushButton,
+                               QScrollArea, QSizePolicy, QVBoxLayout, QWidget)
 
 from organizador.config.caminhos import pasta_dados
+from organizador.grupo.config import ConfigInvalida
 from organizador.servicos import backup_servico as bk
-from organizador.ui.componentes.base import CabecalhoTela, rotulo
+from organizador.ui.componentes.base import CabecalhoTela, marcar, rotulo
+from organizador.ui.componentes.segundo_plano import executar
 from organizador.ui.componentes.texto import RotuloElidido
 from organizador.ui.componentes.icones import quadro as _quadro
 from organizador.ui.tema.paleta import P
@@ -50,11 +52,19 @@ class PaginaConfig(QWidget):
         super().__init__()
         self.setObjectName("pagina")
         self.ctx, self.recarregar = ctx, recarregar
-        v = QVBoxLayout(self)
+        externo = QVBoxLayout(self)  # a página rola quando a janela é baixa (ex.: 900×600)
+        externo.setContentsMargins(0, 0, 0, 0)
+        rolagem = QScrollArea()
+        rolagem.setWidgetResizable(True)
+        rolagem.setFrameShape(QScrollArea.Shape.NoFrame)
+        conteudo = QWidget()
+        rolagem.setWidget(conteudo)
+        externo.addWidget(rolagem)
+        v = QVBoxLayout(conteudo)
         v.setContentsMargins(24, 20, 24, 24)
         v.setSpacing(16)
 
-        v.addWidget(CabecalhoTela("config", "Configurações", "Backup e local dos seus dados."))
+        v.addWidget(CabecalhoTela("config", "Configurações", "Backup, local dos seus dados e Estudos em Grupo."))
 
         bkp, vb = _cartao("backup", "Backup", "Uma cópia completa de tarefas, disciplinas, eventos e sessões de foco. "
                                           "Restaurar substitui os dados atuais (antes, uma cópia deles é guardada).")
@@ -89,7 +99,37 @@ class PaginaConfig(QWidget):
         linha.addWidget(abrir)
         vd.addLayout(linha)
 
-        for c in (bkp, dados):
+        grupo, vg = _cartao("grupo", "Estudos em Grupo",
+                            "Módulo opcional para estudar com colegas. Desligado, nada é enviado pela internet. "
+                            "O endereço e a chave pública ficam no painel do Supabase, em Project Settings > API Keys.")
+        self.g_ligado = QCheckBox("Ativar Estudos em Grupo")
+        self.g_ligado.toggled.connect(self._alternar_grupo)
+        vg.addWidget(self.g_ligado)
+        self.g_url = QLineEdit()
+        self.g_url.setPlaceholderText("https://seu-projeto.supabase.co")
+        self.g_url.setAccessibleName("Endereço do projeto Supabase")
+        self.g_chave = QLineEdit()
+        self.g_chave.setPlaceholderText("sb_publishable_…")
+        self.g_chave.setAccessibleName("Chave pública do projeto Supabase")
+        for rot, campo in (("Endereço do projeto", self.g_url), ("Chave pública (publishable)", self.g_chave)):
+            campo.setMinimumHeight(36)
+            r = rotulo(rot, "apoio", "mut")
+            r.setBuddy(campo)
+            vg.addWidget(r)
+            vg.addWidget(campo)
+        vg.addWidget(rotulo("Nunca cole aqui a chave secreta (sb_secret_… ou service_role): ela daria controle total "
+                            "do banco a quem abrisse o programa. O app recusa essa chave.", "apoio", "mut", quebra=True))
+        linha_g = QHBoxLayout()
+        self.g_salvar = QPushButton("Salvar servidor")
+        self.g_salvar.setMinimumHeight(36)
+        self.g_salvar.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.g_salvar.clicked.connect(self._salvar_servidor)
+        self.g_status = rotulo("", "compacto", "mut", quebra=True)
+        linha_g.addWidget(self.g_salvar)
+        linha_g.addWidget(self.g_status, 1)
+        vg.addLayout(linha_g)
+
+        for c in (bkp, dados, grupo):
             c.setMaximumWidth(820)
             v.addWidget(c)
         v.addStretch()
@@ -97,6 +137,58 @@ class PaginaConfig(QWidget):
     def atualizar(self):
         u = _ultimo_backup(pasta_dados() / "backups")
         self.ultimo.setText(f"Último backup: {u:%d/%m/%Y às %H:%M}" if u else "Nenhum backup feito ainda.")
+        cfg = self.ctx.grupo_config
+        self.g_ligado.blockSignals(True)
+        self.g_ligado.setChecked(cfg.ligado())
+        self.g_ligado.blockSignals(False)
+        srv = cfg.servidor()
+        if srv and not self.g_url.hasFocus() and not self.g_chave.hasFocus():
+            self.g_url.setText(srv[0])
+            self.g_chave.setText(srv[1])
+        for w in (self.g_url, self.g_chave, self.g_salvar):
+            w.setEnabled(cfg.ligado())
+        if not cfg.ligado():
+            self._status_grupo("Desligado.")
+        elif srv is None:
+            self._status_grupo("Falta informar o servidor.")
+        else:
+            self._status_grupo("Servidor configurado.")
+
+    def _status_grupo(self, texto, tom="mut"):
+        self.g_status.setText(texto)
+        marcar(self.g_status, tom=tom)
+
+    def _alternar_grupo(self, on):
+        cfg = self.ctx.grupo_config
+        if on:
+            cfg.definir_ligado(True)
+        else:
+            conectado = cfg.servidor() is not None and self.ctx.conta_grupo().estado() == "conectado"
+            if conectado and QMessageBox.question(
+                    self, "Estudos em Grupo", "Desligar sai da sua conta neste computador (a conta continua existindo "
+                                              "no servidor). Continuar?") != QMessageBox.StandardButton.Yes:
+                self.g_ligado.blockSignals(True)
+                self.g_ligado.setChecked(True)
+                self.g_ligado.blockSignals(False)
+                return
+            cfg.definir_ligado(False)
+            if cfg.servidor() is not None:
+                conta = self.ctx.conta_grupo()
+                executar(conta.sair, None, None)  # avisa o servidor em segundo plano; o token local já some
+        self.ctx.eventos.emitir("grupo_alterado")
+        self.atualizar()
+
+    def _salvar_servidor(self):
+        cfg = self.ctx.grupo_config
+        try:
+            novo = cfg.definir_servidor(self.g_url.text(), self.g_chave.text())
+        except ConfigInvalida as e:
+            self._status_grupo(str(e), "perigo")
+            return
+        self.g_url.setText(novo[0])
+        self.g_chave.setText(novo[1])
+        self.ctx.eventos.emitir("grupo_alterado")
+        self._status_grupo("Servidor salvo. Abra Estudos em Grupo para entrar ou criar sua conta.", "ok")
 
     def _feito(self, arq):
         self.atualizar()

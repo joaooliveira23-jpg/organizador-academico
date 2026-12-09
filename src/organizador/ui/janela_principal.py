@@ -11,6 +11,7 @@ from organizador.ui.paginas.calendario import PaginaCalendario
 from organizador.ui.paginas.config import PaginaConfig
 from organizador.ui.paginas.estatisticas import PaginaEstatisticas
 from organizador.ui.paginas.foco import PaginaFoco
+from organizador.ui.paginas.grupo import PaginaGrupo
 from organizador.ui.paginas.inicio import PaginaInicio
 from organizador.ui.paginas.semana import PaginaSemana
 from organizador.ui.paginas.tarefas import PaginaTarefas
@@ -21,6 +22,7 @@ MENU = [("PRINCIPAL", [("inicio", "Início", 0), ("tarefas", "Tarefas", 1), ("se
                        ("calendario", "Calendário", 6), ("rotina", "Rotina semanal", None)]),
         ("ACADÊMICO", [("disciplinas", "Disciplinas", 3), ("projetos", "Projetos", None), ("metas", "Metas", None)]),
         ("PRODUTIVIDADE", [("foco", "Foco", 5), ("estatisticas", "Estatísticas", 7), ("notas", "Notas", None)]),
+        ("COLABORAÇÃO", [("grupo", "Estudos em Grupo", 8)]),
         ("SISTEMA", [("config", "Configurações", 4)])]
 MOSTRAR_EM_BREVE = False  # True volta a listar os módulos planejados (desabilitados, com "em breve")
 
@@ -34,7 +36,7 @@ class JanelaPrincipal(QMainWindow):
         self.pilha = QStackedWidget()
         self.paginas = [PaginaInicio(ctx, self.navegar), PaginaTarefas(ctx, self.navegar), PaginaSemana(ctx, self.navegar), PaginaCadastros(ctx, self.abrir_tarefas),
                         PaginaConfig(ctx, self.recarregar), PaginaFoco(ctx),
-                        PaginaCalendario(ctx, self.abrir_semana), PaginaEstatisticas(ctx)]
+                        PaginaCalendario(ctx, self.abrir_semana), PaginaEstatisticas(ctx), PaginaGrupo(ctx, self.navegar)]
         for p in self.paginas:
             self.pilha.addWidget(p)
         self.menu = QListWidget()
@@ -96,7 +98,7 @@ class JanelaPrincipal(QMainWindow):
         self.relogio.start(1000)
 
     def _atalhos(self):
-        """Teclado: Ctrl+1…8 trocam de tela (na ordem do menu) e Ctrl+F vai para a busca da tela atual.
+        """Teclado: Ctrl+1…9 trocam de tela (na ordem do menu) e Ctrl+F vai para a busca da tela atual.
         Ctrl+N (nova tarefa/evento) fica no botão principal de cada tela."""
         self.menu.setAccessibleName("Menu principal")
         for n, linha in enumerate(sorted(self.alvo), 1):

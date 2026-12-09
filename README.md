@@ -7,10 +7,37 @@ Windows (PowerShell), dentro desta pasta:
     pip install -r requirements.txt
     python iniciar.py
 
-Testes (não precisam do PySide6):  python -m unittest discover -s tests -v
+Testes (não precisam do PySide6; precisam do httpx):  python -m unittest discover -s tests -v
 
 Dados: %APPDATA%\OrganizadorAcademico\ (organizador.db e backups\). Para testar sem mexer nos seus dados:
     set ORGANIZADOR_DADOS=C:\temp\teste
+
+## Estudos em Grupo, fase 2: servidor, conta e perfil (v31)
+
+Primeira parte do módulo colaborativo aprovado no documento "Estudos em Grupo — Análise de viabilidade e
+planejamento". O uso individual não muda: com o módulo desligado (padrão), nada é enviado pela internet e o
+programa nem carrega as bibliotecas de rede.
+
+- **Nova aba Estudos em Grupo** (menu Colaboração, Ctrl+8; Configurações passou para Ctrl+9): ativar o módulo, criar conta (nome, e-mail e senha com
+  8+ caracteres, letras e números), confirmar o e-mail, entrar, mudar o nome de exibição, sair e excluir a conta.
+  Sem internet, a aba avisa e o resto do programa segue normal; o login salvo é retomado ao reabrir.
+- **Configurações > Estudos em Grupo**: ligar/desligar e informar o endereço do projeto Supabase e a chave pública.
+  A chave secreta (`sb_secret_...` ou `service_role`) é recusada. Configurações e a aba rolam em janelas baixas.
+- **Segurança**: a senha nunca é guardada; o token de renovação fica no Cofre de Credenciais do Windows (`keyring`),
+  não no SQLite. Toda chamada de rede roda numa thread separada; a janela não trava esperando o servidor.
+- **Código novo** em `src/organizador/grupo/`: `config.py` (configuração, sem rede), `conta.py` (regras da conta),
+  `cofre.py`, `backend/base.py` (contrato, para poder trocar de provedor), `backend/supabase.py` (HTTPS com `httpx`)
+  e `backend/falso.py` (servidor em memória para testes). Telas: `ui/paginas/grupo.py` e
+  `ui/componentes/segundo_plano.py`. Alterados: `contexto.py`, `janela_principal.py`, `paginas/config.py`,
+  `tema/icones.py`, `requirements.txt`, `.gitignore`.
+- **Banco local**: sem migração nesta versão (só chaves `grupo.*` na tabela `configuracao`).
+- **Servidor** em `servidor/`: migração `0001_perfil.sql` (perfil com RLS, perfil criado no cadastro,
+  `excluir_minha_conta`) e testes de acesso com dois usuários. Passo a passo em `servidor/README.md`.
+- **Testes**: 36 novos (validações, conta com servidor falso, cliente HTTPS com respostas simuladas, uso fora da
+  thread da conexão SQLite, módulo desligado sem importar `httpx`/`keyring`). Agora precisam de `httpx`
+  (`pip install -r requirements.txt`).
+- **Executável**: o PyInstaller precisa incluir `httpx` e `keyring`. Se o executável disser que não há cofre de
+  credenciais, gere de novo com `--collect-all keyring`.
 
 ## Gráficos com as cores das disciplinas (v30)
 

@@ -12,6 +12,32 @@ Testes (não precisam do PySide6; precisam do httpx):  python -m unittest discov
 Dados: %APPDATA%\OrganizadorAcademico\ (organizador.db e backups\). Para testar sem mexer nos seus dados:
     set ORGANIZADOR_DADOS=C:\temp\teste
 
+## Estudos em Grupo, fase 3: salas privadas, convites e membros (v32)
+
+Decisões desta fase: salas só por convite (nada é listado publicamente) e e-mail pelo Brevo gratuito.
+
+- **Salas**: a aba mostra os cartões das suas salas (e as arquivadas à parte). Criar sala pede nome, descrição, cor
+  e ícone (os mesmos seletores das Disciplinas). Limites: 10 salas por pessoa, 50 membros por sala.
+- **Convites**: o dono ou um moderador gera um código (ex.: `ABCDE-FGHJK`) com validade de 1 a 30 dias e de 1 a 50
+  usos, copia e manda para os colegas. O código aparece só na hora; o servidor guarda apenas o hash. Convites podem
+  ser revogados; arquivar a sala revoga todos. Entrar: botão Entrar com convite (maiúsculas e hífen não importam).
+- **Dentro da sala**: abas Membros, Convites (dono e moderadores), Histórico e Denúncias (só o dono). Papéis: o dono
+  promove ou rebaixa moderadores, transfere a sala e remove qualquer um; moderador convida e remove membros comuns;
+  todos podem sair e denunciar. O dono só sai depois de transferir a sala (ou exclui a sala).
+- **O que compartilho**: ao criar ou entrar numa sala, um diálogo pergunta item por item (tempo total, tempo por
+  disciplina, tarefas concluídas, estudando agora, meta semanal, ranking); tudo começa desligado e vale por sala.
+  Nesta versão as escolhas só ficam salvas; o envio dos resumos começa na fase 4 e vai respeitá-las.
+- **Servidor**: migração `servidor/supabase/migrations/0002_salas.sql` (aplicar depois da 0001). Toda escrita passa
+  por funções que conferem papel, limites e validade; leitura só para membros (RLS). Guia do Brevo e o local certo
+  do endereço do projeto em `servidor/README.md`.
+- **Correções da v31**: a aba não fica mais presa em "Conectando…" quando algo falha; biblioteca faltando agora diz
+  o comando para instalar; textos dos cartões não são mais cortados em janelas largas (cartões numa coluna de
+  largura máxima em Configurações e na aba); "Minha conta" virou um botão com ícone para caber na janela mínima.
+- **Testes**: 23 novos no app (280 no total) (salas com servidor falso, rotas e mensagens do servidor) e testes de acesso da 0002
+  com quatro usuários no PostgreSQL (`servidor/scripts/testar_sql_local.sh`).
+- **Código**: `grupo/salas.py`, `ui/paginas/grupo_salas.py`, `ui/componentes/dialogos_grupo.py`; alterados
+  `grupo/backend/*`, `contexto.py`, `ui/paginas/grupo.py`, `ui/paginas/config.py`. Banco local sem migração.
+
 ## Estudos em Grupo, fase 2: servidor, conta e perfil (v31)
 
 Primeira parte do módulo colaborativo aprovado no documento "Estudos em Grupo — Análise de viabilidade e

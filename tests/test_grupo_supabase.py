@@ -7,9 +7,9 @@ from pathlib import Path
 import httpx
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "src"))
-from organizador.grupo.backend.base import (ErroCredenciais, ErroDados, ErroEmailNaoConfirmado, ErroJaCadastrado,
-                                            ErroLimite, ErroRede, ErroSenhaFraca, ErroServidor, ErroSessaoExpirada,
-                                            Sessao)
+from organizador.grupo.backend.base import (CONVITE_INVALIDO, ErroCredenciais, ErroDados, ErroEmailNaoConfirmado,
+                                            ErroJaCadastrado, ErroLimite, ErroPermissao, ErroRede, ErroSenhaFraca,
+                                            ErroServidor, ErroSessaoExpirada, Permissoes, Sessao)
 from organizador.grupo.backend.supabase import BackendSupabase
 
 URL = "https://abcdefgh.supabase.co"
@@ -131,6 +131,65 @@ class TestErros(unittest.TestCase):
         def demora(req):
             raise httpx.ReadTimeout("lento", request=req)
         self.checa(demora, ErroRede)
+
+
+SESSAO = Sessao("AT", "RT", 9e9, "u-1", "a@b.com")
+
+
+class TestSalas(unittest.TestCase):
+    def test_rpc_minhas_salas(self):
+        linha = {"id": "s-1", "nome": "Turma", "descricao": "", "icone": "livro", "cor": "#22BDF2", "papel": "dono",
+                 "membros": 3, "criada_em": "2026-12-09T03:00:00+00:00", "arquivada_em": None}
+        b, srv = backend(lambda r: httpx.Response(200, json=[linha]))
+        [s] = b.minhas_salas(SESSAO)
+        self.assertEqual((s.id, s.papel, s.membros, s.arquivada), ("s-1", "dono", 3, False))
+        self.assertEqual(s.criada_em.year, 2026)
+        r = srv.pedidos[0]
+        self.assertEqual((r.method, r.url.path), ("POST", "/rest/v1/rpc/minhas_salas"))
+        self.assertEqual(r.headers["authorization"], "Bearer AT")
+
+    def test_rpc_com_argumentos(self):
+        b, srv = backend(lambda r: httpx.Response(200, json="ABCDE-FGHJK"))
+        self.assertEqual(b.gerar_convite(SESSAO, "s-1", 7, 10), "ABCDE-FGHJK")
+        self.assertEqual(json.loads(srv.pedidos[0].content), {"sala": "s-1", "validade_dias": 7, "usos_max": 10})
+
+    def test_funcao_sem_retorno(self):
+        b, _ = backend(lambda r: httpx.Response(204))
+        self.assertIsNone(b.sair_da_sala(SESSAO, "s-1"))
+        b, _ = backend(lambda r: httpx.Response(200, content=b""))
+        self.assertIsNone(b.excluir_sala(SESSAO, "s-1"))
+
+    def test_convite_invalido_vem_vazio(self):
+        b, _ = backend(lambda r: httpx.Response(200, json=None))
+        with self.assertRaises(ErroDados) as e:
+            b.entrar_por_convite(SESSAO, "ABCDE-FGHJK")
+        self.assertEqual(str(e.exception), CONVITE_INVALIDO)
+
+    def test_mensagem_do_servidor_chega_igual(self):
+        msg = "Você é o dono. Transfira a sala para outro membro antes de sair, ou exclua a sala."
+        b, _ = backend(erro(400, code="P0001", message=msg, details=None, hint=None))
+        with self.assertRaises(ErroDados) as e:
+            b.sair_da_sala(SESSAO, "s-1")
+        self.assertEqual(str(e.exception), msg)
+
+    def test_sem_permissao(self):
+        b, _ = backend(erro(403, code="42501", message="permission denied for table convite"))
+        with self.assertRaises(ErroPermissao):
+            b.convites(SESSAO, "s-1")
+
+    def test_permissoes_so_da_propria_linha(self):
+        b, srv = backend(lambda r: httpx.Response(200, json=[{"sala_id": "s-1", "usuario_id": "u-1",
+                                                               "tempo_total": True, "ranking": False}]))
+        p = b.salvar_permissoes(SESSAO, "s-1", Permissoes(tempo_total=True))
+        self.assertTrue(p.tempo_total)
+        r = srv.pedidos[0]
+        self.assertEqual((r.method, r.url.params["sala_id"], r.url.params["usuario_id"]), ("PATCH", "eq.s-1", "eq.u-1"))
+        self.assertEqual(json.loads(r.content)["tarefas_qtd"], False)
+
+    def test_convites_nao_pedem_o_hash(self):
+        b, srv = backend(lambda r: httpx.Response(200, json=[]))
+        b.convites(SESSAO, "s-1")
+        self.assertNotIn("codigo", srv.pedidos[0].url.params["select"])
 
 
 if __name__ == "__main__":

@@ -34,7 +34,7 @@ class Contexto:
         self.calendario = CalendarioServico(self.conn, self.tarefas.r, self.disciplinas, eventos=self.eventos)
         self.foco.recuperar()  # sessão que ficou 'running' com o programa fechado vira 'pausada'
         self.grupo_config = ConfigGrupo(self.conn)  # só lê/grava a tabela configuracao; nada de rede
-        self._conta_grupo = None
+        self._conta_grupo = self._salas_grupo = None
 
     def conta_grupo(self):
         """Serviço de conta do Estudos em Grupo, criado na primeira vez que é pedido (carrega httpx/keyring só aí)."""
@@ -42,6 +42,13 @@ class Contexto:
             from organizador.grupo.conta import ServicoConta
             self._conta_grupo = ServicoConta(self.grupo_config)
         return self._conta_grupo
+
+    def salas_grupo(self):
+        """Serviço de salas do Estudos em Grupo (usa a mesma conta)."""
+        if self._salas_grupo is None or self._salas_grupo.conta is not self.conta_grupo():
+            from organizador.grupo.salas import ServicoSalas
+            self._salas_grupo = ServicoSalas(self.conta_grupo())
+        return self._salas_grupo
 
     def fechar(self):
         self.conn.close()

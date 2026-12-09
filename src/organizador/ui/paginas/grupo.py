@@ -1,27 +1,36 @@
-"""Tela Estudos em Grupo (fase 2: ativar o módulo, criar conta, entrar, perfil, sair e excluir conta).
+"""Tela Estudos em Grupo: ativar o módulo, conta (fase 2) e salas privadas com convites, membros, histórico e escolha
+do que compartilhar (fase 3).
 
 Cada estado tem uma vista própria numa pilha; toda chamada de rede roda em segundo plano (componentes/segundo_plano)
 com os botões travados até a resposta. Nada aqui grava nas tabelas dos outros módulos."""
 from PySide6.QtCore import Qt
-from PySide6.QtWidgets import (QHBoxLayout, QLineEdit, QMessageBox, QPushButton, QScrollArea, QStackedWidget,
-                               QVBoxLayout, QWidget)
+from PySide6.QtWidgets import (QHBoxLayout, QInputDialog, QLineEdit, QMessageBox, QPushButton, QScrollArea,
+                               QSizePolicy, QStackedWidget, QVBoxLayout, QWidget)
 
 from organizador.grupo.backend.base import ErroGrupo, ErroRede, ErroServidor
 from organizador.grupo.config import ConfigInvalida
 from organizador.ui.componentes.base import CabecalhoTela, marcar, rotulo
+from organizador.ui.componentes.icones import com_icone
+from organizador.ui.componentes.dialogos_grupo import (DialogoCodigo, DialogoEntrar, DialogoNovoConvite,
+                                                       DialogoPrivacidade, DialogoSala)
 from organizador.ui.componentes.segundo_plano import executar
-from organizador.ui.paginas.config import _cartao
+from organizador.ui.paginas.config import _cartao, coluna_limitada
+from organizador.ui.paginas.grupo_salas import VistaSala, VistaSalas
+from organizador.ui.tema.paleta import P
 
 AVISO_PRIVACIDADE = (
-    "Ao ativar, nada é enviado sozinho. Nesta versão o servidor guarda só a sua conta: e-mail, nome de exibição e a "
-    "data de criação. Nas próximas versões, cada sala vai perguntar, item por item, o que você quer compartilhar "
-    "(tudo começa desligado). Tarefas, notas, anotações e o histórico de estudo continuam só neste computador.")
+    "Ao ativar, nada é enviado sozinho. Nesta versão o servidor guarda sua conta (e-mail e nome de exibição), as "
+    "salas em que você está e o que você escolheu compartilhar em cada uma (tudo começa desligado). Tarefas, notas, "
+    "anotações e o histórico de estudo continuam só neste computador.")
 
 
 def mensagem_de(e):
     """Texto para o usuário a partir de qualquer falha (sem detalhes técnicos, sem dados sensíveis)."""
     if isinstance(e, (ErroGrupo, ConfigInvalida)):
         return str(e)
+    if isinstance(e, ModuleNotFoundError):
+        return (f"Falta instalar a biblioteca {e.name or 'de rede'}. Feche o programa, rode no PowerShell: "
+                "python -m pip install httpx keyring  e abra o programa de novo.")
     if type(e).__name__ == "CofreIndisponivel":
         return ("Não foi possível usar o Cofre de Credenciais do Windows para guardar o login. "
                 "Sem ele, o app não guarda a sessão.")
@@ -68,6 +77,16 @@ class PaginaGrupo(QWidget):
         v.setContentsMargins(24, 20, 24, 24)
         v.setSpacing(16)
         self.cab = CabecalhoTela("grupo", "Estudos em Grupo", "Estude junto com seus colegas, no seu ritmo.")
+        self.b_h_entrar = _botao("Entrar com convite", self._entrar_convite)
+        self.b_h_criar = _botao("Criar sala", self._criar_sala, principal=True)
+        self.b_h_conta = _botao("", self._ir_conta)  # só ícone, para caber na janela mínima
+        com_icone(self.b_h_conta, "config", P["tx"], 18)
+        self.b_h_conta.setToolTip("Minha conta")
+        self.b_h_conta.setAccessibleName("Minha conta")
+        self.b_h_conta.setFixedWidth(40)
+        for b in (self.b_h_entrar, self.b_h_criar, self.b_h_conta):
+            b.setSizePolicy(QSizePolicy.Policy.Minimum, QSizePolicy.Policy.Fixed)  # não cortar o texto do botão
+        self.cab.adicionar(self.b_h_entrar, self.b_h_criar, self.b_h_conta)
         v.addWidget(self.cab)
         self.msg = rotulo("", "compacto", quebra=True)
         self.msg.setVisible(False)
@@ -82,7 +101,8 @@ class PaginaGrupo(QWidget):
         self.vistas = {}
         for nome, fabrica in (("desligado", self._v_desligado), ("sem_servidor", self._v_sem_servidor),
                               ("carregando", self._v_carregando), ("offline", self._v_offline),
-                              ("desconectado", self._v_desconectado), ("conectado", self._v_conectado)):
+                              ("desconectado", self._v_desconectado), ("conta", self._v_conectado),
+                              ("salas", self._v_salas), ("sala", self._v_sala)):
             w = fabrica()
             self.vistas[nome] = w
             self.pilha.addWidget(w)
@@ -90,22 +110,21 @@ class PaginaGrupo(QWidget):
     # ---------- vistas ----------
     @staticmethod
     def _vista(*cartoes, lado_a_lado=False):
-        w = QWidget()
-        lay = QHBoxLayout(w) if lado_a_lado else QVBoxLayout(w)
-        lay.setContentsMargins(0, 0, 0, 0)
-        lay.setSpacing(16)
-        for c in cartoes:
-            c.setMaximumWidth(820 if not lado_a_lado else 480)
-            lay.addWidget(c, 0, Qt.AlignmentFlag.AlignTop)
-        lay.addStretch()
+        externo = QWidget()
+        ve = QVBoxLayout(externo)
+        ve.setContentsMargins(0, 0, 0, 0)
         if lado_a_lado:
-            externo = QWidget()
-            ve = QVBoxLayout(externo)
-            ve.setContentsMargins(0, 0, 0, 0)
-            ve.addWidget(w)
-            ve.addStretch()
-            return externo
-        return w
+            linha = QHBoxLayout()
+            linha.setSpacing(16)
+            for c in cartoes:
+                c.setMaximumWidth(480)
+                linha.addWidget(c, 0, Qt.AlignmentFlag.AlignTop)
+            linha.addStretch()
+            ve.addLayout(linha)
+        else:
+            ve.addLayout(coluna_limitada(*cartoes))
+        ve.addStretch()
+        return externo
 
     def _v_desligado(self):
         c, vc = _cartao("grupo", "Estude junto com seus colegas",
@@ -138,9 +157,9 @@ class PaginaGrupo(QWidget):
         return w
 
     def _v_offline(self):
-        c, vc = _cartao("atencao", "Sem conexão com o servidor do grupo",
-                        "Seu login continua salvo. Tarefas, Foco, Estatísticas e as outras abas funcionam normalmente "
-                        "sem internet.")
+        c, vc = _cartao("atencao", "Não foi possível conectar ao servidor do grupo",
+                        "Seu login continua salvo. Tarefas, Foco, Estatísticas e as outras abas funcionam normalmente. "
+                        "O motivo está abaixo.")
         self.offline_det = rotulo("", "compacto", "mut", quebra=True)
         vc.addWidget(self.offline_det)
         linha = QHBoxLayout()
@@ -189,6 +208,19 @@ class PaginaGrupo(QWidget):
         vn.addLayout(acoes)
         return self._vista(ent, nova, lado_a_lado=True)
 
+    def _v_salas(self):
+        self.v_salas = VistaSalas()
+        self.v_salas.abrir.connect(lambda s: self._abrir_sala(s.id))
+        return self.v_salas
+
+    def _v_sala(self):
+        self.v_sala = VistaSala()
+        self.v_sala.voltar.connect(lambda: self._ir_salas())
+        self.v_sala.acao.connect(self._acao_sala)
+        self.v_sala.acao_membro.connect(self._acao_membro)
+        self.v_sala.revogar.connect(self._revogar)
+        return self.v_sala
+
     def _v_conectado(self):
         perfil, vp = _cartao("grupo", "Sua conta", "É assim que você vai aparecer para os colegas das suas salas.")
         self.l_email = rotulo("", "compacto", "mut")
@@ -203,6 +235,8 @@ class PaginaGrupo(QWidget):
         linha.addWidget(self.b_salvar_nome)
         vp.addLayout(linha)
         acoes = QHBoxLayout()
+        self.b_voltar_salas = _botao("Voltar às salas", lambda: self._ir_salas())
+        acoes.addWidget(self.b_voltar_salas)
         self.b_sair = _botao("Sair da conta", self._sair)
         self.b_excluir = _botao("Excluir conta…", self._excluir)
         marcar(self.b_excluir, tom="perigo")
@@ -212,16 +246,20 @@ class PaginaGrupo(QWidget):
         vp.addLayout(acoes)
 
         prox, vx = _cartao("info", "Próximas versões",
-                           "Salas privadas, convites e a escolha do que compartilhar em cada sala chegam na próxima "
-                           "versão. Depois vêm as estatísticas comparadas e as sessões coletivas.")
+                           "Na próxima versão o programa começa a enviar o resumo diário do seu estudo, só para as "
+                           "salas e só os itens que você ligou. Depois vêm os gráficos comparados e o ranking opcional.")
         return self._vista(perfil, prox)
 
     # ---------- estado ----------
     def _mostrar(self, nome):
         self.pilha.setCurrentWidget(self.vistas[nome])
-        subs = {"conectado": "Conectado ao servidor do grupo.",
+        conectado = nome in ("salas", "sala", "conta")
+        for b in (self.b_h_entrar, self.b_h_criar, self.b_h_conta):
+            b.setVisible(conectado)
+        subs = {"salas": "Suas salas de estudo privadas.", "sala": "Sala de estudo privada.",
+                "conta": "Conectado ao servidor do grupo.",
                 "desconectado": "Entre ou crie uma conta para usar as salas.",
-                "offline": "Sem conexão agora; o resto do programa funciona normalmente."}
+                "offline": "Não conectado agora; o resto do programa funciona normalmente."}
         self.cab.sub.setText(subs.get(nome, "Estude junto com seus colegas, no seu ritmo."))
 
     def _aviso(self, texto="", tom="mut"):
@@ -232,7 +270,7 @@ class PaginaGrupo(QWidget):
     def _ocupar(self, on):
         self._ocupado = on
         for nome in ("b_ativar", "b_tentar", "b_entrar", "b_esqueci", "b_criar", "b_reenviar", "b_salvar_nome",
-                     "b_sair", "b_excluir"):
+                     "b_sair", "b_excluir", "b_h_entrar", "b_h_criar", "b_h_conta", "b_voltar_salas"):
             getattr(self, nome).setEnabled(not on)
         self.setCursor(Qt.CursorShape.BusyCursor if on else Qt.CursorShape.ArrowCursor)
 
@@ -253,8 +291,14 @@ class PaginaGrupo(QWidget):
                 self._mostrar("offline")
                 self._aviso()
                 return
-            if self.conta.estado() == "desconectado" and self.pilha.currentWidget() is self.vistas["conectado"]:
+            if self.conta.estado() == "desconectado" and self.pilha.currentWidget() in (
+                    self.vistas["conta"], self.vistas["salas"], self.vistas["sala"]):
                 self._mostrar("desconectado")  # sessão expirou no meio do caminho
+            elif self.pilha.currentWidget() is self.vistas["carregando"]:
+                self.offline_det.setText(mensagem_de(e))
+                self._mostrar("offline")  # nunca deixar a tela presa em "Conectando…"
+                self._aviso()
+                return
             self._aviso(mensagem_de(e), "perigo")
 
         executar(fn, deu_certo, falhou)
@@ -278,8 +322,12 @@ class PaginaGrupo(QWidget):
             self.reiniciar()
         estado = self.conta.estado()
         if estado == "conectado":
-            self._mostrar("conectado")
-            self._carregar_perfil()
+            if self.pilha.currentWidget() is self.vistas["sala"] and self.v_sala.sala is not None:
+                self._abrir_sala(self.v_sala.sala.id)
+            elif self.pilha.currentWidget() is self.vistas["conta"]:
+                self._carregar_perfil()
+            else:
+                self._ir_salas()
         elif not self._restaurou:
             self._tentar_restaurar()
         elif self.pilha.currentWidget() is not self.vistas["offline"]:
@@ -298,8 +346,7 @@ class PaginaGrupo(QWidget):
                 self.e_email.setText(self.ctx.grupo_config.email() or "")
                 self._mostrar("desconectado")
             else:
-                self._mostrar("conectado")
-                self._carregar_perfil(forcar=True)
+                self._ir_salas()
 
         self._rodar(self.conta.restaurar, ok, "restaurar")
 
@@ -334,8 +381,7 @@ class PaginaGrupo(QWidget):
             self.e_senha.clear()
             self._aviso()
             self._perfil = None
-            self._mostrar("conectado")
-            self._carregar_perfil(forcar=True)
+            self._ir_salas()
 
         self._rodar(lambda: self.conta.entrar(email, senha), ok)
 
@@ -349,8 +395,7 @@ class PaginaGrupo(QWidget):
             if entrou:
                 self._aviso()
                 self._perfil = None
-                self._mostrar("conectado")
-                self._carregar_perfil(forcar=True)
+                self._ir_salas()
             else:
                 self.e_email.setText(self.ctx.grupo_config.email() or "")
                 self.b_reenviar.setVisible(True)
@@ -392,7 +437,8 @@ class PaginaGrupo(QWidget):
     def _excluir(self):
         r = QMessageBox.warning(
             self, "Excluir conta",
-            "Isso apaga sua conta e seu perfil no servidor do grupo, e não pode ser desfeito.\n\n"
+            "Isso apaga sua conta e seu perfil no servidor do grupo, e não pode ser desfeito. As salas que você "
+            "criou também são apagadas, para todos os membros.\n\n"
             "Os dados deste computador (tarefas, disciplinas, sessões de estudo) não são tocados.\n\n"
             "Excluir a conta?",
             QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.Cancel, QMessageBox.StandardButton.Cancel)
@@ -408,6 +454,146 @@ class PaginaGrupo(QWidget):
             self._mostrar("desconectado")
 
         self._rodar(self.conta.excluir_conta, ok)
+
+    # ---------- salas (fase 3) ----------
+    @property
+    def salas(self):
+        return self.ctx.salas_grupo()
+
+    def _confirmar(self, titulo, texto, perigo=False):
+        f = QMessageBox.warning if perigo else QMessageBox.question
+        r = f(self, titulo, texto, QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.Cancel,
+              QMessageBox.StandardButton.Cancel)
+        return r == QMessageBox.StandardButton.Yes
+
+    def _ir_salas(self, aviso=None):
+        def ok(lista):
+            self.v_salas.mostrar(lista)
+            self._mostrar("salas")
+            self._aviso(aviso or "", "ok" if aviso else "mut")
+
+        self._rodar(self.salas.minhas_salas, ok)
+
+    def _ir_conta(self):
+        self._aviso()
+        self._mostrar("conta")
+        self._carregar_perfil()
+
+    def _abrir_sala(self, sala_id, perguntar_privacidade=False, aviso=None, manter_aba=False):
+        def ok(d):
+            self.v_sala.mostrar(d, manter_aba=manter_aba)
+            self._mostrar("sala")
+            self._aviso(aviso or "", "ok" if aviso else "mut")
+            if perguntar_privacidade:
+                self._privacidade(d, primeira_vez=True)
+
+        self._rodar(lambda: self.salas.detalhes(sala_id), ok)
+
+    def _recarregar_sala(self, aviso=None):
+        self._abrir_sala(self.v_sala.sala.id, aviso=aviso, manter_aba=True)
+
+    def _criar_sala(self):
+        d = DialogoSala(parent=self)
+        if not d.exec():
+            return
+        dados = d.dados()
+        self._rodar(lambda: self.salas.criar(*dados),
+                    lambda sid: self._abrir_sala(sid, perguntar_privacidade=True, aviso="Sala criada. Agora convide "
+                                                 "seus colegas pelo botão Convidar."))
+
+    def _entrar_convite(self):
+        d = DialogoEntrar(self)
+        if not d.exec():
+            return
+        codigo = d.valor()
+        self._rodar(lambda: self.salas.entrar(codigo),
+                    lambda sid: self._abrir_sala(sid, perguntar_privacidade=True, aviso="Você entrou na sala."))
+
+    def _privacidade(self, d=None, primeira_vez=False):
+        sala = self.v_sala.sala
+        atual = d["permissoes"] if d else None
+
+        def abrir(perm):
+            dlg = DialogoPrivacidade(sala.nome, perm, primeira_vez, self)
+            if not dlg.exec():
+                return
+            escolha = dlg.valor()
+            self._rodar(lambda: self.salas.salvar_permissoes(sala.id, escolha),
+                        lambda _: self._recarregar_sala("Escolhas de compartilhamento salvas."))
+
+        if atual is not None:
+            abrir(atual)
+        else:
+            self._rodar(lambda: self.salas.permissoes(sala.id), abrir)
+
+    def _acao_sala(self, acao):
+        sala = self.v_sala.sala
+        if acao == "convidar":
+            d = DialogoNovoConvite(sala.nome, self)
+            if not d.exec():
+                return
+            dias, usos = d.valores()
+
+            def mostrar(codigo):
+                DialogoCodigo(codigo, dias, usos, self).exec()
+                self._recarregar_sala()
+
+            self._rodar(lambda: self.salas.gerar_convite(sala.id, dias, usos), mostrar)
+        elif acao == "privacidade":
+            self._privacidade()
+        elif acao == "editar":
+            d = DialogoSala(sala, self)
+            if d.exec():
+                dados = d.dados()
+                self._rodar(lambda: self.salas.editar(sala.id, *dados), lambda _: self._recarregar_sala("Sala atualizada."))
+        elif acao in ("arquivar", "reativar"):
+            arquivar = acao == "arquivar"
+            if arquivar and not self._confirmar(
+                    "Arquivar sala", f"Arquivar {sala.nome}? Os convites ativos são revogados e ninguém novo entra até "
+                                     "você reativar. Os membros continuam na sala."):
+                return
+            self._rodar(lambda: self.salas.arquivar(sala.id, arquivar),
+                        lambda _: self._recarregar_sala("Sala arquivada." if arquivar else "Sala reativada."))
+        elif acao == "excluir":
+            if self._confirmar("Excluir sala", f"Excluir {sala.nome} para todos os membros? Membros, convites e "
+                                               "histórico da sala são apagados e isso não pode ser desfeito.",
+                               perigo=True):
+                self._rodar(lambda: self.salas.excluir(sala.id), lambda _: self._ir_salas("Sala excluída."))
+        elif acao == "sair":
+            if self._confirmar("Sair da sala", f"Sair de {sala.nome}? Para voltar, você vai precisar de um novo "
+                                               "convite."):
+                self._rodar(lambda: self.salas.sair(sala.id), lambda _: self._ir_salas("Você saiu da sala."))
+
+    def _acao_membro(self, acao, m):
+        sala = self.v_sala.sala
+        if acao in ("moderador", "membro"):
+            novo = "moderador" if acao == "moderador" else "membro comum"
+            self._rodar(lambda: self.salas.definir_papel(sala.id, m.usuario_id, acao),
+                        lambda _: self._recarregar_sala(f"{m.nome} agora é {novo}."))
+        elif acao == "transferir":
+            if self._confirmar("Transferir sala", f"Transferir {sala.nome} para {m.nome}? Você vira moderador e "
+                                                  f"{m.nome} passa a ser o dono, com controle total da sala.",
+                               perigo=True):
+                self._rodar(lambda: self.salas.transferir(sala.id, m.usuario_id),
+                            lambda _: self._recarregar_sala(f"A sala agora é de {m.nome}."))
+        elif acao == "remover":
+            if self._confirmar("Remover da sala", f"Remover {m.nome} de {sala.nome}? A pessoa só volta com um novo "
+                                                  "convite.", perigo=True):
+                self._rodar(lambda: self.salas.remover(sala.id, m.usuario_id),
+                            lambda _: self._recarregar_sala(f"{m.nome} foi removido da sala."))
+        elif acao == "denunciar":
+            motivo, ok = QInputDialog.getMultiLineText(
+                self, "Denunciar", f"Conte o que aconteceu com {m.nome} (5 a 500 caracteres). Só o dono da sala vê "
+                                   "a denúncia.")
+            if ok:
+                self._rodar(lambda: self.salas.denunciar(sala.id, m.usuario_id, motivo),
+                            lambda _: self._aviso("Denúncia enviada ao dono da sala.", "ok"))
+
+    def _revogar(self, convite):
+        if self._confirmar("Revogar convite", "Revogar este convite? Quem ainda não usou o código não consegue mais "
+                                              "entrar com ele."):
+            self._rodar(lambda: self.salas.revogar_convite(convite.id), lambda _: self._recarregar_sala("Convite "
+                                                                                                         "revogado."))
 
     def reiniciar(self):
         """Chamado quando a configuração do grupo muda em Configurações (servidor trocado, módulo desligado)."""

@@ -36,6 +36,25 @@ def _cartao(icone, titulo, texto):
     return f, v
 
 
+def coluna_limitada(*cartoes, largura=820, espaco=16):
+    """Cartões empilhados numa coluna de largura máxima, à esquerda. A coluna fica dentro de uma linha horizontal para
+    que a altura dos textos com quebra seja calculada na largura REAL do cartão (com a largura máxima posta em cada
+    cartão de uma coluna larga, o Qt reservava uma linha só e cortava o resto em janelas largas)."""
+    coluna = QWidget()
+    coluna.setMaximumWidth(largura)
+    coluna.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Preferred)
+    vc = QVBoxLayout(coluna)
+    vc.setContentsMargins(0, 0, 0, 0)
+    vc.setSpacing(espaco)
+    for c in cartoes:
+        vc.addWidget(c)
+    linha = QHBoxLayout()
+    linha.setContentsMargins(0, 0, 0, 0)
+    linha.addWidget(coluna, 1)
+    linha.addStretch(0)
+    return linha
+
+
 def _ultimo_backup(pasta):
     """Data do backup mais recente na pasta padrão (arquivos organizador-AAAAMMDD-HHMMSS.db), ou None."""
     datas = []
@@ -129,9 +148,7 @@ class PaginaConfig(QWidget):
         linha_g.addWidget(self.g_status, 1)
         vg.addLayout(linha_g)
 
-        for c in (bkp, dados, grupo):
-            c.setMaximumWidth(820)
-            v.addWidget(c)
+        v.addLayout(coluna_limitada(bkp, dados, grupo))
         v.addStretch()
 
     def atualizar(self):

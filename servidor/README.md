@@ -75,17 +75,19 @@ Duas tarefas automáticas no seu repositório privado, em `.github/workflows/`:
 | **Manter servidor ativo** (`manter_ativo.yml`) | todo dia, 10:17 | chama `manter_ativo()` com a chave pública, para o projeto não ser pausado |
 | **Backup semanal** (`backup_semanal.yml`) | domingos, 06:41 | exporta os dados das salas, perfis e contas e guarda como artefato privado por 90 dias |
 
-Elas precisam de três segredos no GitHub: repositório > **Settings > Secrets and variables > Actions >
+Elas precisam de quatro segredos no GitHub: repositório > **Settings > Secrets and variables > Actions >
 New repository secret**.
 
 | Nome do segredo | Valor | Onde achar |
 | --- | --- | --- |
 | `SUPABASE_URL` | `https://xxxx.supabase.co` | o mesmo endereço colado no app |
 | `SUPABASE_PUBLISHABLE_KEY` | `sb_publishable_...` | a mesma chave pública do app |
-| `SUPABASE_DB_URL` | `postgresql://postgres.xxxx:SENHA@...pooler.supabase.com:5432/postgres` | painel > **Connect** > **Session pooler** (troque `[YOUR-PASSWORD]` pela senha do banco) |
+| `SUPABASE_DB_URL` | `postgresql://postgres.xxxx@...pooler.supabase.com:5432/postgres` | painel > **Connect** > **Session pooler**, **apagando** o trecho `:[YOUR-PASSWORD]` |
+| `SUPABASE_DB_PASSWORD` | a senha do banco | a que você criou com o projeto (ou uma nova em **Database > Settings > Reset database password**) |
 
 - Use o **Session pooler**: a conexão direta do plano gratuito não funciona a partir do GitHub Actions.
-- `SUPABASE_DB_URL` contém a senha do banco: ela fica só nos segredos do GitHub, nunca no app nem em arquivos.
+- A senha fica num segredo próprio, fora do endereço: assim caracteres como `%`, `?` ou `@` não atrapalham e uma
+  mensagem de erro nunca mostra pedaços dela. Se o endereço tiver a senha, a tarefa para e avisa.
 - Para testar na hora: aba **Actions** > escolha a tarefa > **Run workflow**. Se a consulta diária falhar, o GitHub
   manda um e-mail; normalmente quer dizer que o projeto já estava pausado.
 - **Baixar um backup:** aba **Actions** > uma execução de "Backup semanal" > **Artifacts** > `backup-supabase`.

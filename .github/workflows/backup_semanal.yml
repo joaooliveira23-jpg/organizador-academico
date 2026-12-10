@@ -19,12 +19,18 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
-      - name: Conferir segredo
+      - name: Conferir segredos
         env:
           SUPABASE_DB_URL: ${{ secrets.SUPABASE_DB_URL }}
+          SUPABASE_DB_PASSWORD: ${{ secrets.SUPABASE_DB_PASSWORD }}
         run: |
-          if [ -z "$SUPABASE_DB_URL" ]; then
-            echo "::error::Falta o segredo SUPABASE_DB_URL (veja servidor/README.md)."
+          if [ -z "$SUPABASE_DB_URL" ] || [ -z "$SUPABASE_DB_PASSWORD" ]; then
+            echo "::error::Faltam os segredos SUPABASE_DB_URL e SUPABASE_DB_PASSWORD (veja servidor/README.md)."
+            exit 1
+          fi
+          # A senha vai em segredo separado. Se ela estiver dentro do endereço, para aqui sem mostrar nada dela.
+          if printf '%s' "$SUPABASE_DB_URL" | grep -Eq '^[a-z]+://[^/@]*:[^/]*@'; then
+            echo "::error::O segredo SUPABASE_DB_URL contém a senha. Tire a parte ':senha' (veja servidor/README.md)."
             exit 1
           fi
 
@@ -38,6 +44,7 @@ jobs:
       - name: Exportar os dados
         env:
           SUPABASE_DB_URL: ${{ secrets.SUPABASE_DB_URL }}
+          PGPASSWORD: ${{ secrets.SUPABASE_DB_PASSWORD }}  # lida pelo pg_dump fora do endereço: qualquer caractere serve
         run: |
           arquivo="backup-$(date -u +%Y-%m-%d).sql"
           /usr/lib/postgresql/17/bin/pg_dump "$SUPABASE_DB_URL" \

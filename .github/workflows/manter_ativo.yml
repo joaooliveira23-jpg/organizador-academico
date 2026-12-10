@@ -1,0 +1,39 @@
+# Consulta diária ao servidor do Estudos em Grupo, para o projeto gratuito do Supabase não ser pausado.
+# Usa só a chave PÚBLICA e chama public.manter_ativo() (servidor/supabase/migrations/0003_manter_ativo.sql),
+# que devolve a hora do servidor e não lê nem grava dados. Custo: cerca de 1 minuto de Actions por dia.
+name: Manter servidor ativo
+
+on:
+  schedule:
+    - cron: "17 13 * * *"   # todo dia às 10:17 (horário de Fortaleza)
+  workflow_dispatch:         # botão "Run workflow" para testar na hora
+
+permissions: {}
+
+jobs:
+  consulta:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Chamar manter_ativo()
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_PUBLISHABLE_KEY: ${{ secrets.SUPABASE_PUBLISHABLE_KEY }}
+        run: |
+          if [ -z "$SUPABASE_URL" ] || [ -z "$SUPABASE_PUBLISHABLE_KEY" ]; then
+            echo "::error::Faltam os segredos SUPABASE_URL e SUPABASE_PUBLISHABLE_KEY (veja servidor/README.md)."
+            exit 1
+          fi
+          for tentativa in 1 2 3; do
+            codigo=$(curl -sS -o resposta.txt -w '%{http_code}' -X POST \
+              "$SUPABASE_URL/rest/v1/rpc/manter_ativo" \
+              -H "apikey: $SUPABASE_PUBLISHABLE_KEY" -H "Content-Type: application/json" -d '{}' || echo 000)
+            if [ "$codigo" = "200" ]; then
+              echo "Servidor respondeu: $(cat resposta.txt)"
+              exit 0
+            fi
+            echo "Tentativa $tentativa: HTTP $codigo"
+            sleep 30
+          done
+          echo "::error::O servidor não respondeu. Ele pode já estar pausado: abra o painel do Supabase e clique em Resume project."
+          exit 1

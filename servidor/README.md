@@ -21,6 +21,7 @@ conteúdo** (não o nome do arquivo), cole no editor e clique em **Run**. Deve a
 | --- | --- | --- | --- |
 | 1 | `supabase/migrations/0001_perfil.sql` | perfil, exclusão de conta | v31 |
 | 2 | `supabase/migrations/0002_salas.sql` | salas, membros, convites, permissões, histórico, denúncias | v32 |
+| 3 | `supabase/migrations/0003_manter_ativo.sql` | função da consulta diária (seção 6) | v32 |
 
 - Se o painel avisar de "operações destrutivas", pode confirmar: são comandos `revoke`, que só tiram permissões.
 - Rodar a mesma migração duas vezes dá erro "already exists": é esperado, e nada é estragado.
@@ -58,13 +59,43 @@ Se os e-mails caírem no spam (comum com remetente Gmail enviado por terceiros),
 
 ## 5. Limites que você vai notar
 
-- **Pausa:** o projeto gratuito é pausado após 1 semana sem uso. Reative no painel; o app segue offline enquanto isso.
+- **Pausa:** o projeto gratuito é pausado após 1 semana com pouca atividade. A consulta diária (seção 6) evita isso.
+  Se pausar mesmo assim, clique em **Resume project** no painel (os dados voltam junto); o app segue offline.
 - **Salas:** até 10 salas por pessoa e 50 membros por sala; convites valem de 1 a 30 dias e de 1 a 50 usos.
 - **Convite:** o código aparece só na hora em que é criado; o servidor guarda apenas uma versão embaralhada (hash).
   Depois de 10 códigos errados em 15 minutos, a pessoa espera 15 minutos.
 - **Excluir conta** apaga também as salas que a pessoa criou, para todos os membros (o app avisa antes).
 
-## 6. Testar as regras de acesso sem tocar no projeto real
+## 6. Consulta diária e backup semanal (GitHub Actions, gratuito)
+
+Duas tarefas automáticas no seu repositório privado, em `.github/workflows/`:
+
+| Tarefa | Quando | O que faz |
+| --- | --- | --- |
+| **Manter servidor ativo** (`manter_ativo.yml`) | todo dia, 10:17 | chama `manter_ativo()` com a chave pública, para o projeto não ser pausado |
+| **Backup semanal** (`backup_semanal.yml`) | domingos, 06:41 | exporta os dados das salas, perfis e contas e guarda como artefato privado por 90 dias |
+
+Elas precisam de três segredos no GitHub: repositório > **Settings > Secrets and variables > Actions >
+New repository secret**.
+
+| Nome do segredo | Valor | Onde achar |
+| --- | --- | --- |
+| `SUPABASE_URL` | `https://xxxx.supabase.co` | o mesmo endereço colado no app |
+| `SUPABASE_PUBLISHABLE_KEY` | `sb_publishable_...` | a mesma chave pública do app |
+| `SUPABASE_DB_URL` | `postgresql://postgres.xxxx:SENHA@...pooler.supabase.com:5432/postgres` | painel > **Connect** > **Session pooler** (troque `[YOUR-PASSWORD]` pela senha do banco) |
+
+- Use o **Session pooler**: a conexão direta do plano gratuito não funciona a partir do GitHub Actions.
+- `SUPABASE_DB_URL` contém a senha do banco: ela fica só nos segredos do GitHub, nunca no app nem em arquivos.
+- Para testar na hora: aba **Actions** > escolha a tarefa > **Run workflow**. Se a consulta diária falhar, o GitHub
+  manda um e-mail; normalmente quer dizer que o projeto já estava pausado.
+- **Baixar um backup:** aba **Actions** > uma execução de "Backup semanal" > **Artifacts** > `backup-supabase`.
+  O arquivo contém e-mails e senhas criptografadas dos usuários: não compartilhe.
+- **Restaurar num projeto novo:** aplique as migrações 0001 a 0003 e depois, no SQL Editor ou com `psql`, rode
+  `set session_replication_role = replica;` seguido do conteúdo do backup (isso desliga as checagens de ordem
+  durante a importação).
+- Custo: cerca de 40 minutos de Actions por mês, dentro da cota gratuita de repositórios privados.
+
+## 7. Testar as regras de acesso sem tocar no projeto real
 
 `scripts/testar_sql_local.sh` cria um PostgreSQL descartável, simula as peças do Supabase
 (`supabase/tests/simulacao_supabase.sql`) e roda os testes de acesso (`supabase/tests/0*_test.sql`): visitante sem

@@ -1,0 +1,57 @@
+# Backup semanal dos dados do Estudos em Grupo (o plano gratuito do Supabase não faz backup).
+# Guarda os DADOS das tabelas do app (schemas public e privado) e a tabela auth.users, sem tokens nem sessões,
+# como um artefato privado deste repositório por 90 dias. A estrutura do banco já está nas migrações
+# (servidor/supabase/migrations), então o backup + as migrações bastam para recriar tudo num projeto novo.
+# Atenção: o arquivo contém e-mails e senhas CRIPTOGRAFADAS dos usuários; só quem tem acesso a este repositório
+# privado consegue baixá-lo. Custo: cerca de 2 minutos de Actions por semana.
+name: Backup semanal
+
+on:
+  schedule:
+    - cron: "41 9 * * 0"    # domingos às 06:41 (horário de Fortaleza)
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  backup:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Conferir segredo
+        env:
+          SUPABASE_DB_URL: ${{ secrets.SUPABASE_DB_URL }}
+        run: |
+          if [ -z "$SUPABASE_DB_URL" ]; then
+            echo "::error::Falta o segredo SUPABASE_DB_URL (veja servidor/README.md)."
+            exit 1
+          fi
+
+      - name: Instalar o cliente do PostgreSQL 17
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq postgresql-common
+          sudo /usr/share/postgresql-common/pgdg/apt.postgresql.org.sh -y
+          sudo apt-get install -y -qq postgresql-client-17
+
+      - name: Exportar os dados
+        env:
+          SUPABASE_DB_URL: ${{ secrets.SUPABASE_DB_URL }}
+        run: |
+          arquivo="backup-$(date -u +%Y-%m-%d).sql"
+          /usr/lib/postgresql/17/bin/pg_dump "$SUPABASE_DB_URL" \
+            --data-only --no-owner --no-privileges \
+            --schema=public --schema=privado --table=auth.users \
+            --file="$arquivo"
+          gzip "$arquivo"
+          ls -lh "$arquivo.gz"
+          echo "ARQUIVO=$arquivo.gz" >> "$GITHUB_ENV"
+
+      - name: Guardar como artefato (90 dias)
+        uses: actions/upload-artifact@v7
+        with:
+          name: backup-supabase
+          path: ${{ env.ARQUIVO }}
+          retention-days: 90
+          if-no-files-found: error

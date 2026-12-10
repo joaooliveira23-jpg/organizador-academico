@@ -35,6 +35,8 @@ Decisões desta fase: salas só por convite (nada é listado publicamente) e e-m
   largura máxima em Configurações e na aba); "Minha conta" virou um botão com ícone para caber na janela mínima.
 - **Testes**: 23 novos no app (280 no total) (salas com servidor falso, rotas e mensagens do servidor) e testes de acesso da 0002
   com quatro usuários no PostgreSQL (`servidor/scripts/testar_sql_local.sh`).
+- **Servidor sempre disponível**: consulta diária e backup semanal pelo GitHub Actions (`.github/workflows/`), com a
+  migração `0003_manter_ativo.sql`; os segredos necessários estão na seção 6 de `servidor/README.md`.
 - **Código**: `grupo/salas.py`, `ui/paginas/grupo_salas.py`, `ui/componentes/dialogos_grupo.py`; alterados
   `grupo/backend/*`, `contexto.py`, `ui/paginas/grupo.py`, `ui/paginas/config.py`. Banco local sem migração.
 
